@@ -11,7 +11,7 @@ Together they share the NZBs your AIOStreams instance has already grabbed, witho
 
 ## Install
 
-Requirements: `bash` 4.4+ (macOS ships 3.2; use Homebrew's), `curl`, `jq` and `sha1sum` (both export only).
+Requirements: `bash` 4.4+ (macOS ships 3.2; use Homebrew's), `curl`, `jq`, `sha1sum` and `gzip` (the last three export only).
 
 Clone the repository; the scripts need no other setup:
 
@@ -28,7 +28,8 @@ AIOS_URL=https://aio.example.com AIOS_USER=admin AIOS_PASS=secret AIOS_DATA=/srv
 ```
 
 - It reads the library through the dashboard API as an AIOStreams admin, so password login must be enabled on the instance.
-- It copies NZBs from AIOStreams' NZB cache on disk and never contacts an indexer. It has to run where the AIOStreams data folder is readable: on the same host or in the container (for Docker, use the volume's host path). Entries whose NZB is no longer cached are skipped (`miss`).
+- It needs an AIOStreams version with the usenet engine (the `/dashboard/engine/library` API).
+- It copies NZBs from disk and never contacts an indexer: from the copy the engine keeps of each release (`$AIOS_DATA/engine/usenet/releases/<hash>/nzb.gz`), or, for entries grabbed before the engine, from AIOStreams' NZB grab cache. It has to run where the AIOStreams data folder is readable: on the same host or in the container (for Docker, use the volume's host path). Entries whose NZB is in neither place are skipped (`miss`).
 - Only playable entries are exported (available, degraded or streaming); dead and not yet inspected ones are skipped.
 - For each entry it writes `<release>.nzb`, plus `<release>.nfo` if the release was probed (example below).
 - Exported hashes are recorded in `<out-dir>/.exported`, so each entry is exported once, even after you move or delete the files.
@@ -39,7 +40,7 @@ AIOS_URL=https://aio.example.com AIOS_USER=admin AIOS_PASS=secret AIOS_DATA=/srv
 | `AIOS_URL` | required | AIOStreams base URL. |
 | `AIOS_USER`, `AIOS_PASS` | required | AIOStreams admin login. |
 | `AIOS_DATA` | required | Path to the AIOStreams data folder (the directory holding the SQLite file, or `data/` in the server's working directory with Postgres). |
-| `AIOS_CACHE` | `$AIOS_DATA/cache` | Cache folder, if `DISK_CACHE_DIR` is set on the server. |
+| `AIOS_CACHE` | `$AIOS_DATA/cache` | Cache folder, if `DISK_CACHE_DIR` is set on the server (only for NZBs grabbed before the engine). |
 | `SINCE_HOURS` | unset (all) | Only entries added in the last N hours. |
 | `INCLUDE_SOURCES` | unset | Comma list; only export entries whose source contains one of these. |
 | `EXCLUDE_SOURCES` | unset | Comma list; skip entries whose source contains one of these. |

@@ -12,15 +12,21 @@ check() { # <name> <expected file> <actual file>
   if diff -u "$2" "$3"; then echo "ok   $1"; else echo "FAIL $1"; failed=1; fi
 }
 
-# AIOStreams data folder: every fixture NZB is cached unless "_cached": false.
-mkdir -p "$T/data/cache/grab-nzb" "$T/data/usenet-nzbs"
+# AIOStreams data folder: every NZB is in the grab cache unless "_cached":
+# false, and also in the engine's releases if "_kept" (true or "corrupt").
+mkdir -p "$T/data/cache/grab-nzb"
 cp -r fixtures/anime-database "$T/data/"
-jq -r '.[] | select(._cached != false) | .nzbUrl' fixtures/library.json | while read -r url; do
-  case "$url" in
-    local-nzb://*) echo '<nzb/>' >"$T/data/usenet-nzbs/${url#local-nzb://}.nzb" ;;
-    *) echo '<nzb/>' >"$T/data/cache/grab-nzb/$(printf '%s' "$url" | sha1sum | cut -d' ' -f1)" ;;
-  esac
-done
+jq -r '.[] | [.id, (._kept // false), (._cached != false), .usenet.nzbUrl] | @tsv' fixtures/library.json |
+  while IFS=$'\t' read -r id kept cached url; do
+    if [ "$cached" = true ]; then
+      echo "<nzb id=\"$id\" from=\"cache\"/>" >"$T/data/cache/grab-nzb/$(printf '%s' "$url" | sha1sum | cut -d' ' -f1)"
+    fi
+    dir="$T/data/engine/usenet/releases/$id"
+    case "$kept" in
+      true) mkdir -p "$dir"; echo "<nzb id=\"$id\" from=\"engine\"/>" | gzip >"$dir/nzb.gz" ;;
+      corrupt) mkdir -p "$dir"; echo garbage >"$dir/nzb.gz" ;;
+    esac
+  done
 
 python3 -I mock_server.py "$T" & PID=$!
 for _ in {1..50}; do [ -s "$T/port" ] && break; sleep 0.1; done
@@ -34,11 +40,19 @@ check sources expected/sources.txt "$T/sources.txt"
 
 export EXCLUDE_SOURCES=localhost:9696/6
 { ../aiostreams-export.sh "$T/out" 2>&1; ls "$T/out"; cat "$T/out/.anime-titles"; } >"$T/export.txt"
+# Each NZB names its entry and where it was copied from.
+cat "$T/out"/*.nzb >>"$T/export.txt"
 check export expected/export.txt "$T/export.txt"
 for nfo in expected/nfo/*.nfo; do check "nfo $(basename "$nfo")" "$nfo" "$T/out/$(basename "$nfo")"; done
 
 ../aiostreams-export.sh "$T/out" >"$T/rerun.txt" 2>&1
 check rerun expected/rerun.txt "$T/rerun.txt"
+
+# Cutoff between the 2nd and 3rd newest entries: only pages 1 and 2 are read.
+rm "$T/pages.log"
+{ SINCE_HOURS=$(( ($(date +%s) - 1793785000) / 3600 )) ../aiostreams-export.sh "$T/since" 2>&1
+  cat "$T/pages.log"; } >"$T/since.txt"
+check since expected/since.txt "$T/since.txt"
 
 # categories.txt is both the input (release names) and the expected output.
 mkdir "$T/names"
